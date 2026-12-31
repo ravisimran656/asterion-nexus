@@ -8,7 +8,8 @@
   notice.setAttribute('role', 'status');
   notice.style.cssText =
     'padding:9px 16px;background:#fff4d9;color:#5e3c0c;font-size:.86rem;text-align:center';
-  notice.textContent = 'Starting the Python backend in this browser. The first visit takes a moment.';
+  notice.textContent =
+    'Downloading and starting the Python backend. The first visit can take two minutes on a slow connection.';
   document.body.prepend(notice);
 
   const worker = new Worker(new URL('./worker.mjs', document.baseURI), { type: 'module' });
