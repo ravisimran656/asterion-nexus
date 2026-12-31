@@ -1,0 +1,569 @@
+[
+  {
+    "width": 320,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 320,
+        "documentWidth": 320,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 320,
+        "documentWidth": 320,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 320,
+        "documentWidth": 320,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 320,
+        "documentWidth": 320,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 320,
+        "documentWidth": 320,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 320,
+        "documentWidth": 320,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 320,
+        "documentWidth": 320,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 375,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 375,
+        "documentWidth": 375,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 375,
+        "documentWidth": 375,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 375,
+        "documentWidth": 375,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 375,
+        "documentWidth": 375,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 375,
+        "documentWidth": 375,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 375,
+        "documentWidth": 375,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 375,
+        "documentWidth": 375,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 390,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 390,
+        "documentWidth": 390,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 390,
+        "documentWidth": 390,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 390,
+        "documentWidth": 390,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 390,
+        "documentWidth": 390,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 390,
+        "documentWidth": 390,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 390,
+        "documentWidth": 390,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 390,
+        "documentWidth": 390,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 414,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 414,
+        "documentWidth": 414,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 414,
+        "documentWidth": 414,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 414,
+        "documentWidth": 414,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 414,
+        "documentWidth": 414,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 414,
+        "documentWidth": 414,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 414,
+        "documentWidth": 414,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 414,
+        "documentWidth": 414,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 768,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 768,
+        "documentWidth": 768,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 768,
+        "documentWidth": 768,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 768,
+        "documentWidth": 768,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 768,
+        "documentWidth": 768,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 768,
+        "documentWidth": 768,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 768,
+        "documentWidth": 768,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 768,
+        "documentWidth": 768,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 1024,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 1024,
+        "documentWidth": 1024,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 1024,
+        "documentWidth": 1024,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 1024,
+        "documentWidth": 1024,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 1024,
+        "documentWidth": 1024,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 1024,
+        "documentWidth": 1024,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 1024,
+        "documentWidth": 1024,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 1024,
+        "documentWidth": 1024,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 1280,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 1280,
+        "documentWidth": 1280,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 1280,
+        "documentWidth": 1280,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 1280,
+        "documentWidth": 1280,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 1280,
+        "documentWidth": 1280,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 1280,
+        "documentWidth": 1280,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 1280,
+        "documentWidth": 1280,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 1280,
+        "documentWidth": 1280,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 1440,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 1440,
+        "documentWidth": 1440,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 1440,
+        "documentWidth": 1440,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 1440,
+        "documentWidth": 1440,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 1440,
+        "documentWidth": 1440,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 1440,
+        "documentWidth": 1440,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 1440,
+        "documentWidth": 1440,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 1440,
+        "documentWidth": 1440,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  },
+  {
+    "width": 1920,
+    "pass": true,
+    "checks": [
+      {
+        "route": "dashboard",
+        "pass": true,
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "knowledge",
+        "pass": true,
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "assignments",
+        "pass": true,
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "inspections",
+        "pass": true,
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "authority",
+        "pass": true,
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "reporting",
+        "pass": true,
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      },
+      {
+        "route": "search",
+        "pass": true,
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "missingControlNames": [],
+        "mainLandmarks": 1
+      }
+    ],
+    "jsErrors": []
+  }
+]
