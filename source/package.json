@@ -1,0 +1,7 @@
+{
+  "name":"asterion-nexus-qa",
+  "version":"1.0.0",
+  "private":true,
+  "scripts":{"test:responsive":"node tests/responsive.mjs"},
+  "devDependencies":{"playwright":"^1.51.0"}
+}
