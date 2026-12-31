@@ -1,0 +1,35 @@
+name: Publish live demonstration
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the site
+        working-directory: source
+        run: sh pages/build.sh
+      - name: Test the site in a browser
+        working-directory: source
+        run: |
+          pip install -q playwright && playwright install --with-deps chromium
+          mkdir site && ln -s "$PWD/_site" site/asterion-nexus
+          python3 -m http.server 8020 --directory site > /dev/null 2>&1 &
+          sleep 2
+          python3 tests/pages_demo.py http://127.0.0.1:8020/asterion-nexus/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: source/_site
+      - id: deployment
+        uses: actions/deploy-pages@v4
