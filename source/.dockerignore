@@ -1,0 +1,6 @@
+**/__pycache__
+data
+evidence
+tests
+**/test_*.py
+node_modules

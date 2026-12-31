@@ -1,0 +1,15 @@
+PASS  health check answers at http://127.0.0.1:8000
+PASS  web client is served
+PASS  service worker and manifest are served
+PASS  API refuses requests without a session
+PASS  all 13 demonstration identities sign in
+PASS  KnowledgeGovernance: IGovernanceService at /api/knowledge
+PASS  SpecialistCoordination: IAssignmentService at /api/assignments
+PASS  InspectionEvidence: IInspectionService at /api/inspections
+PASS  IdentityAuthority: IAuthorityService at /api/authority
+PASS  ReuseReporting: IReportingService at /api/reporting
+PASS  4 simulated external services are connected
+PASS  server refuses an unauthorised role
+Deployment verified.
+NAMES     IMAGE                STATUS                    PORTS
+nexus     asterion-nexus:1.0   Up 18 seconds (healthy)   0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp

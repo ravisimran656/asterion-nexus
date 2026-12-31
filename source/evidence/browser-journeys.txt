@@ -1,0 +1,9 @@
+PASS  sign-in and overview on phone and desktop
+PASS  application reloads and stores an inspection with no connection
+PASS  offline draft synchronises and the concurrent revision is held
+PASS  manager consolidates both revisions
+PASS  replacement needs a new client approval before confirmation
+PASS  withdrawn contribution blocks reuse and keeps evidence
+PASS  safe metric is released and small count is withheld
+PASS  temporary access is requested, approved and audited
+All journeys passed.

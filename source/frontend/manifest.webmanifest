@@ -1,0 +1,10 @@
+{
+  "name": "Asterion Nexus",
+  "short_name": "Nexus",
+  "description": "Engineering knowledge, specialist coordination and inspection evidence.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7f6",
+  "theme_color": "#153e3f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

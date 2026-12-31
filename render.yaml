@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: asterion-nexus
+    runtime: docker
+    plan: free
+    dockerfilePath: ./source/Dockerfile
+    dockerContext: ./source
+    healthCheckPath: /api/health

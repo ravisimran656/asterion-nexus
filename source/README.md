@@ -1,44 +1,58 @@
 # Asterion Nexus
 
-A component-based mobile web application for engineering knowledge governance, specialist coordination, inspection evidence, identity and authority, and controlled reporting.
+A component-based mobile web application for engineering knowledge governance, specialist
+coordination, inspection evidence, identity and authority, and disclosure-controlled reporting.
 
-## Start
+## Run
 
-Requirements: Python 3.11+ with standard-library SQLite support. No external runtime packages.
+Python 3.11 or later is the only requirement. There are no runtime packages to install.
 
 ```sh
 python3 -m backend.server --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000. The service creates a SQLite database with synthetic data on first run. The sign-in screen lists fictional roles; the shared **demo-only** password is `NexusDemo2026!`. Never use these credentials, the synthetic identity source, or demo data in a production installation.
-
-## Architecture
-
-- `model/`: retained domain types, relational schema, constraints and demo seed.
-- `backend/`: HTTP boundary, authentication, identity policy and domain services.
-- `frontend/`: responsive REST client and inspection draft workflow.
-- `tests/`: reproducible integration and browser checks.
-- `docs/`: model and implementation documentation.
-
-Run the API and storage tests using the instructions in the test files. The local database is deliberately excluded from source control. Client and API use the same origin.
-
-## Deployment
-
-The supplied Dockerfile runs the same HTTP application as the local environment. Hosted instances must bind to 0.0.0.0 and use a persistent writable SQLite volume if preserving data across restarts. Demo credentials are intentionally public; do not put private data into a demonstration instance.
-
-External HR, project, client and qualification sources are represented by fictional simulated records. This is an assessment demonstration, not a certified engineering or enterprise identity system.
-
-## Verification commands
+Or in a container:
 
 ```sh
-python3 -m unittest model.test_model -v
-python3 -m unittest backend.test_api -v
-python3 -m unittest discover -s tests -p 'test_*.py' -v
-node --check frontend/app.js
+docker compose up --build
 ```
 
-For rendered viewport checks, install Playwright and its Chromium dependency in the development environment, start a fresh server, then run `node tests/responsive.mjs`. This generates a result for nine requested widths and screenshots at 390 and 1440 px. A blocked run is recorded in the evidence folder rather than being described as a pass.
+Open http://127.0.0.1:8000 and choose a role. The accounts and the shared password
+`NexusDemo2026!` are fictional and public by design. Do not store real data in a demonstration
+instance.
 
-Model traceability and the independent audit are in `docs/`; verification outputs are in `evidence/`. The project uses sample typed attestations only, not independently authenticated or legally accredited digital signatures. The disclosure policy is intentionally conservative and is not formal differential privacy. The offline feature supports drafts in an already loaded inspection workspace; it does not guarantee a cold-start offline reload. Before production, replace demo auth, use HTTPS, conduct a full security and accessibility audit, configure durable storage, and implement enterprise integrations.
+## Structure
 
-The supplied Render blueprint is a deployment option, not evidence that hosting has been completed. A free instance may lose local SQLite state on redeployment; use persistent storage if required.
+| Path | Purpose |
+|---|---|
+| `model/` | 27 domain types, relational schema, constraints, triggers and demonstration data |
+| `backend/contracts.py` | The 14 interfaces of the design report |
+| `backend/components.py` | Composition root: connects the components of the architecture diagram |
+| `backend/{knowledge,assignments,inspections,identity,reporting}.py` | Five business components |
+| `backend/external.py` | Four simulated corporate services |
+| `backend/server.py` | REST adapter and static file server |
+| `frontend/` | Installable mobile web client with offline inspection drafts |
+| `tests/` | Component, HTTP, browser and deployment tests |
+| `docs/` | REST interface and model traceability |
+
+## Test
+
+```sh
+python3 -m unittest model.test_model backend.test_api tests.test_independent tests.test_components
+python3 tests/smoke.py http://127.0.0.1:8000            # any running instance
+python3 tests/browser_journeys.py http://127.0.0.1:8000 # fresh instance; needs Playwright
+```
+
+## Deploy
+
+`render.yaml` in the repository root deploys this directory to Render as one web service. Any
+container host can run the `Dockerfile`; mount a volume at `/data` to keep the database. Render's
+free plan has no persistent disk, so its demonstration data resets on each deployment.
+
+## Known limits
+
+- Signatures are typed attestations, not legally accredited electronic signatures.
+- Suppression of small and overlapping totals is a demonstrable policy, not differential privacy.
+- SQLite and the login throttle serve one instance. Use a shared database to scale out.
+- Offline use covers inspection drafts in the browser session where the user signed in.
+- Replace demonstration sign-in with an enterprise identity provider before real use.

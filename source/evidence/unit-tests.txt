@@ -1,0 +1,54 @@
+test_01_all_27_domain_types_and_seven_core_types (model.test_model.ModelTests.test_01_all_27_domain_types_and_seven_core_types) ... ok
+test_02_sqlite_integrity_and_foreign_keys (model.test_model.ModelTests.test_02_sqlite_integrity_and_foreign_keys) ... ok
+test_03_typed_temporal_and_boolean_conversion (model.test_model.ModelTests.test_03_typed_temporal_and_boolean_conversion) ... ok
+test_04_persistent_identity (model.test_model.ModelTests.test_04_persistent_identity) ... ok
+test_05_bounded_authority (model.test_model.ModelTests.test_05_bounded_authority) ... ok
+test_06_approved_edition_and_sections_immutable (model.test_model.ModelTests.test_06_approved_edition_and_sections_immutable) ... ok
+test_07_only_published_guidance_adopted (model.test_model.ModelTests.test_07_only_published_guidance_adopted) ... ok
+test_08_exception_expiry_required (model.test_model.ModelTests.test_08_exception_expiry_required) ... ok
+test_09_withdrawn_contribution_is_retained (model.test_model.ModelTests.test_09_withdrawn_contribution_is_retained) ... ok
+test_10_interval_validity (model.test_model.ModelTests.test_10_interval_validity) ... ok
+test_11_overlapping_reservation_rejected (model.test_model.ModelTests.test_11_overlapping_reservation_rejected) ... ok
+test_12_client_acceptance_matches_assignment (model.test_model.ModelTests.test_12_client_acceptance_matches_assignment) ... ok
+test_13_signed_original_immutable_and_fingerprinted (model.test_model.ModelTests.test_13_signed_original_immutable_and_fingerprinted) ... ok
+test_14_duplicate_submission_rejected_and_receipt_protected (model.test_model.ModelTests.test_14_duplicate_submission_rejected_and_receipt_protected) ... ok
+test_15_revision_lineage (model.test_model.ModelTests.test_15_revision_lineage) ... ok
+test_16_disclosure_release_immutable_and_masked (model.test_model.ModelTests.test_16_disclosure_release_immutable_and_masked) ... ok
+test_17_idempotent_initialisation_and_persistence (model.test_model.ModelTests.test_17_idempotent_initialisation_and_persistence) ... ok
+test_18_atomic_rollback (model.test_model.ModelTests.test_18_atomic_rollback) ... ok
+test_01_health_and_authentication (backend.test_api.APIIntegrationTests.test_01_health_and_authentication) ... ok
+test_02_all_role_views (backend.test_api.APIIntegrationTests.test_02_all_role_views) ... ok
+test_03_visibility (backend.test_api.APIIntegrationTests.test_03_visibility) ... ok
+test_04_governance_and_historical (backend.test_api.APIIntegrationTests.test_04_governance_and_historical) ... ok
+test_05_reservations_and_replacement (backend.test_api.APIIntegrationTests.test_05_reservations_and_replacement) ... ok
+test_06_inspection_idempotency_reconciliation (backend.test_api.APIIntegrationTests.test_06_inspection_idempotency_reconciliation) ... ok
+test_07_reporting_disclosure (backend.test_api.APIIntegrationTests.test_07_reporting_disclosure) ... ok
+test_08_authority_expiry_and_offline_review (backend.test_api.APIIntegrationTests.test_08_authority_expiry_and_offline_review) ... ok
+test_09_scoped_authority_and_director_boundary (backend.test_api.APIIntegrationTests.test_09_scoped_authority_and_director_boundary) ... ok
+test_01_client_resources_and_security_headers (tests.test_independent.IndependentTests.test_01_client_resources_and_security_headers) ... ok
+test_02_all_type_entities_seeded_and_referential_integrity (tests.test_independent.IndependentTests.test_02_all_type_entities_seeded_and_referential_integrity) ... ok
+test_03_session_logout_revokes_token (tests.test_independent.IndependentTests.test_03_session_logout_revokes_token) ... ok
+test_04_injection_and_unknown_route (tests.test_independent.IndependentTests.test_04_injection_and_unknown_route) ... ok
+test_05_concurrent_booking_atomicity (tests.test_independent.IndependentTests.test_05_concurrent_booking_atomicity) ... ok
+test_06_restricted_report_data (tests.test_independent.IndependentTests.test_06_restricted_report_data) ... ok
+test_01_assembly_matches_component_diagram (tests.test_components.ComponentTests.test_01_assembly_matches_component_diagram) ... ok
+test_02_fourteen_abstract_interfaces (tests.test_components.ComponentTests.test_02_fourteen_abstract_interfaces) ... ok
+test_03_operations_resolve_to_methods (tests.test_components.ComponentTests.test_03_operations_resolve_to_methods) ... ok
+test_04_component_accepts_a_substitute_policy (tests.test_components.ComponentTests.test_04_component_accepts_a_substitute_policy) ... ok
+test_05_unauthorised_withdrawal_changes_nothing (tests.test_components.ComponentTests.test_05_unauthorised_withdrawal_changes_nothing) ... ok
+test_06_withdrawal_blocks_reuse_and_keeps_evidence (tests.test_components.ComponentTests.test_06_withdrawal_blocks_reuse_and_keeps_evidence) ... ok
+test_07_reconciliation_leaves_signed_originals_unchanged (tests.test_components.ComponentTests.test_07_reconciliation_leaves_signed_originals_unchanged) ... ok
+test_08_stale_guidance_is_flagged_not_lost (tests.test_components.ComponentTests.test_08_stale_guidance_is_flagged_not_lost) ... ok
+test_09_release_sequence_and_erased_values (tests.test_components.ComponentTests.test_09_release_sequence_and_erased_values) ... ok
+test_10_drafts_are_never_projected (tests.test_components.ComponentTests.test_10_drafts_are_never_projected) ... ok
+test_11_facts_come_from_owning_components (tests.test_components.ComponentTests.test_11_facts_come_from_owning_components) ... ok
+test_12_access_request_has_no_effect_until_approved (tests.test_components.ComponentTests.test_12_access_request_has_no_effect_until_approved) ... ok
+test_13_access_request_limits (tests.test_components.ComponentTests.test_13_access_request_limits) ... ok
+test_14_revocation_ends_later_offline_captures (tests.test_components.ComponentTests.test_14_revocation_ends_later_offline_captures) ... ok
+test_15_only_a_steward_resolution_unblocks_conflicting_reviews (tests.test_components.ComponentTests.test_15_only_a_steward_resolution_unblocks_conflicting_reviews) ... ok
+test_16_exception_is_time_limited (tests.test_components.ComponentTests.test_16_exception_is_time_limited) ... ok
+
+----------------------------------------------------------------------
+Ran 49 tests in 8.898s
+
+OK

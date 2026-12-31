@@ -1,106 +1,241 @@
-"""Reuse & Reporting: controlled discovery, fact classification and release assessment."""
+"""Reuse and Reporting component.
+
+Provides IReuseMetrics and IReportingService. Requires IAuthorityPolicy and the
+fact operations of the other three business interfaces, so it never reads their
+tables. Rules RR01-RR06: authorised reuse, consistent classification, comparable
+metrics, disclosure assessment, sensitive data suppression, immutable releases.
+"""
 from __future__ import annotations
-from .common import *
-from .identity import project_ids, project_options, require_project, permitted
-from .knowledge import allowed_resources, resource
+
 from .auth import audit
+from .common import (action, active, check, fetch, field, ident, insert, iso, now, options,
+                     required, response, roles, rows, section)
+from .contracts import (IAuthorityPolicy, IInspectionEvidence, IKnowledgeGovernance,
+                        IReportingService, IReuseMetrics, ISpecialistCoordination)
 
-MIN_CELL=3
-METRICS={'reuse_events':'Knowledge reuse events','confirmed_assignments':'Confirmed specialist assignments','inspection_records':'Inspection records'}
+MINIMUM_COUNT = 3
+AUDIENCES = ("director", "manager", "auditor")
+METRICS = {
+    "reuse_events": "Knowledge reuse events",
+    "knowledge_contributions": "Knowledge contributions",
+    "confirmed_assignments": "Confirmed specialist assignments",
+    "inspection_records": "Inspection records",
+}
 
-def search(db,user,term):
-    check(isinstance(term,str) and len(term)<=150,'Search query is too long')
-    q=term.strip().lower()
-    resources=[{'id':r['id'],'title':r['title'],'description':r['description'],'visibility':r['visibility']} for r in allowed_resources(db,user) if q in (r['title']+' '+r['description']).lower()]
-    experts=[]
-    for r in rows(db,"SELECT DISTINCT n.id,n.name,q.kind,q.expires_on FROM professional n JOIN qualification q ON q.professional_id=n.id WHERE n.identity_status='verified' AND q.status IN ('active','verified','valid') ORDER BY n.name"):
-        if q in (r['name']+' '+r['kind']).lower() and active(None,r['expires_on']): experts.append(r)
-    audit(db,user,'search','knowledge and experts')
-    return {'resources':resources,'experts':experts}
 
-def _visible_snapshots(db,user):
-    pids=set(project_ids(db,user))
-    return [{**r,'metric_value':r['metric_value'] if r['disclosure_status']=='released' else None} for r in rows(db,'SELECT * FROM metric_snapshot ORDER BY id DESC') if (r['project_id'] in pids or r['project_id'] is None) and (r['audience'] in (user['role'],'internal') or user['role'] in ('admin','auditor'))]
+class ReuseReporting(IReuseMetrics, IReportingService):
+    operations = {"open": "openResource", "reuse": "recordReuse", "release": "viewDashboard"}
 
-def profile(db,user):
-    pids=set(project_ids(db,user))
-    events=[r for r in rows(db,'SELECT e.id,e.project_id,p.title AS project,k.title AS resource,e.resource_id,e.professional_id,e.classification,e.occurred_at,e.classification_reason FROM reuse_event e JOIN knowledge_resource k ON k.id=e.resource_id JOIN project p ON p.id=e.project_id ORDER BY e.id DESC') if r['project_id'] in pids and (user['role'] in ('admin','auditor','manager') or r['professional_id']==user['id'])]
-    snapshots=_visible_snapshots(db,user)
-    sections=[section('snapshots','Immutable dashboard releases',snapshots),section('events','Authorised reuse events',events)]
-    res=allowed_resources(db,user)
-    actions=[action('open','Open shared resource','Access a resource with permission and record the access audit.',field('resource_id','Resource','select',options=options((r['id'],r['title']) for r in res))),
-             action('reuse','Record knowledge reuse','Enforce current visibility and no-reuse restrictions.',field('project_id','Project','select',options=project_options(db,user)),field('resource_id','Resource','select',options=options((r['id'],r['title']) for r in res)),field('classification','Classification','select',options=options([('direct','Direct reuse'),('adapted','Adapted reuse')])),field('classification_reason','Reason','textarea'))]
-    if user['role'] in ('director','admin'):
-        actions.append(action('release','Assess and release dashboard','Compute comparable metrics and withhold small or inferable counts.',field('project_id','Project','select',options=project_options(db,user)),field('metric_name','Metric','select',options=options(METRICS.items())),field('period_start','Period start','date'),field('period_end','Period end (exclusive)','date'),field('audience','Audience','select',options=options([('director','Director'),('manager','Project manager'),('auditor','Auditor')]))))
-    return {'title':'Reuse & reporting','sections':sections,'actions':actions}
+    def __init__(self, db, authority: IAuthorityPolicy, knowledge: IKnowledgeGovernance,
+                 specialists: ISpecialistCoordination, inspections: IInspectionEvidence):
+        self.db = db
+        self.authority = authority
+        self.knowledge = knowledge
+        self.specialists = specialists
+        self.inspections = inspections
 
-def _facts(db,pid,metric,start,end):
-    if metric=='reuse_events':
-        return rows(db,'SELECT id FROM reuse_event WHERE project_id=? AND julianday(occurred_at)>=julianday(?) AND julianday(occurred_at)<julianday(?)',(pid,start,end))
-    if metric=='confirmed_assignments':
-        return rows(db,"SELECT id FROM specialist_assignment WHERE project_id=? AND status='confirmed' AND julianday(starts_at)>=julianday(?) AND julianday(starts_at)<julianday(?)",(pid,start,end))
-    return rows(db,'SELECT DISTINCT i.id FROM inspection_record i JOIN inspection_revision r ON r.record_id=i.id WHERE i.project_id=? AND julianday(r.recorded_at)>=julianday(?) AND julianday(r.recorded_at)<julianday(?)',(pid,start,end))
+    # ---- IReuseMetrics -----------------------------------------------------
+    def _reuse_facts(self, projectId, start, end):
+        return [r["id"] for r in rows(
+            self.db,
+            "SELECT id FROM reuse_event WHERE project_id=? "
+            "AND julianday(occurred_at)>=julianday(?) AND julianday(occurred_at)<julianday(?)",
+            (projectId, start.isoformat(), end.isoformat()))]
 
-def mutate(db,user,key,d):
-    if key=='open':
-        r=resource(db,user,ident(d,'resource_id'))
-        ed=one(db,"SELECT id,edition,content,content_digest FROM procedure_edition WHERE resource_id=? AND status IN ('approved','published') ORDER BY id DESC LIMIT 1",(r['id'],))
-        check(ed,'No published edition available',404)
-        audit(db,user,'open-resource',r['id'])
-        return response('Authorised resource opened',resource=r['title'],edition=ed)
-    if key=='reuse':
-        pid=ident(d,'project_id');require_project(db,user,pid,'reuse')
-        r=resource(db,user,ident(d,'resource_id'),True)
-        withdrawn=one(db,"SELECT c.id FROM contribution c JOIN content_section s ON s.id=c.section_id JOIN procedure_edition e ON e.id=s.edition_id WHERE e.resource_id=? AND c.status='withdrawn' LIMIT 1",(r['id'],))
-        check(not withdrawn,'A withdrawal limits future reuse of this resource until remediated',409)
-        check(r['lifecycle_status']=='active','Resource is inactive',409)
-        classification=required(d,'classification',50);check(classification in ('direct','adapted'),'Unsupported reuse classification')
-        eid=insert(db,'reuse_event',{'project_id':pid,'resource_id':r['id'],'professional_id':user['id'],'classification':classification,'occurred_at':now(),'classification_reason':required(d,'classification_reason',1000)})
-        return response('Authorised, classified reuse event recorded',id=eid)
-    if key=='release':
-        roles(user,'director')
-        pid=ident(d,'project_id');require_project(db,user,pid,'reporting')
-        metric=required(d,'metric_name',100);check(metric in METRICS,'Unknown metric')
-        audience=required(d,'audience',60);check(audience in ('director','manager','auditor'),'Invalid audience')
-        start=iso(required(d,'period_start'),'Period start');end=iso(required(d,'period_end'),'Period end');check(end>start,'Period end must follow period start')
-        # Audience authorisation is evaluated independently from the releasing identity.
-        principals=rows(db,'SELECT professional_id AS id,role FROM auth_account WHERE role=? AND enabled=1',(audience,))
-        authorised=bool(principals) and all(permitted(db,p,pid) for p in principals)
-        facts=_facts(db,pid,metric,start.isoformat(),end.isoformat())
-        count=len(facts)
-        previous=rows(db,"SELECT * FROM metric_snapshot WHERE project_id=? AND metric_name=? AND disclosure_status='released'",(pid,metric))
-        risky=False
-        for p in previous:
-            ps,pe=iso(p['period_start']),iso(p['period_end'])
-            if start==ps and end==pe and p['metric_value']!=count:
-                # Releasing changed count for an unchanged interval permits differencing.
-                risky=True
-            elif start<pe and ps<end and (start!=ps or end!=pe):
-                # Conservative policy: overlapping period totals are withheld.
-                risky=True
-        status='released' if authorised and count>=MIN_CELL and not risky else 'withheld'
-        # Do not persist withheld raw values or expose the reason that reveals their size.
-        sid=insert(db,'metric_snapshot',{'project_id':pid,'period_start':start.isoformat(),'period_end':end.isoformat(),'metric_name':metric,'metric_value':count if status=='released' else None,'disclosure_status':status,'released_at':now(),'audience':audience,'created_by':user['id']})
-        db.execute('INSERT OR IGNORE INTO metric_snapshot_project(snapshot_id,project_id) VALUES (?,?)',(sid,pid))
-        if metric=='reuse_events' and status=='released':
-            for f in facts:db.execute('INSERT OR IGNORE INTO metric_snapshot_reuse_event(snapshot_id,reuse_event_id) VALUES (?,?)',(sid,f['id']))
-        return response('Dashboard release approved' if status=='released' else 'Dashboard result withheld by disclosure policy',id=sid,status=status,value=count if status=='released' else None)
-    raise APIError(404,'Unknown reporting action')
+    def _facts(self, metric, projectId, start, end):
+        """RR03: one definition per metric, supplied by the component that owns it."""
+        source = {
+            "reuse_events": self._reuse_facts,
+            "knowledge_contributions": self.knowledge.getKnowledgeFacts,
+            "confirmed_assignments": self.specialists.getAllocationFacts,
+            "inspection_records": self.inspections.getInspectionFacts,
+        }[metric]
+        return source(projectId, start, end)
 
-def dashboard(db,user):
-    pids=set(project_ids(db,user))
-    if user['role']=='director':
-        snapshots=_visible_snapshots(db,user)
-        metrics=[]
-        for key,label in METRICS.items():
-            snap=next((s for s in snapshots if s['metric_name']==key),None)
-            metrics.append({'label':label,'value':snap['metric_value'] if snap and snap['disclosure_status']=='released' else 'Withheld','masked':not snap or snap['disclosure_status']!='released'})
-        acts=[{'title':'Dashboard '+r['disclosure_status'],'detail':r['metric_name'],'date':r['released_at']} for r in snapshots[:5]]
-    else:
-        resources=allowed_resources(db,user)
-        assignment=[r for r in rows(db,'SELECT id,project_id,status,required_expertise,starts_at FROM specialist_assignment ORDER BY id DESC') if r['project_id'] in pids]
-        ins=[r for r in rows(db,'SELECT id,project_id,status,reference FROM inspection_record ORDER BY id DESC') if r['project_id'] in pids]
-        metrics=[{'label':'Accessible projects','value':len(pids),'masked':False},{'label':'Knowledge resources','value':len(resources),'masked':False},{'label':'Specialist assignments','value':len(assignment),'masked':False},{'label':'Inspections','value':len(ins),'masked':False}]
-        acts=[{'title':'Specialist assignment: '+r['status'],'detail':r['required_expertise'],'date':r['starts_at']} for r in assignment[:3]]
-        acts += [{'title':'Inspection '+r['status'],'detail':r['reference'],'date':''} for r in ins[:3]]
-    return {'metrics':metrics,'activities':acts,'user':user}
+    def calculateSnapshot(self, projectId, metric, start, end, audience, professionalId):
+        """Store a draft. Drafts are never returned by a projection."""
+        facts = self._facts(metric, projectId, start, end)
+        snapshotId = insert(self.db, "metric_snapshot", {
+            "project_id": projectId, "period_start": start.isoformat(),
+            "period_end": end.isoformat(), "metric_name": metric, "metric_value": len(facts),
+            "disclosure_status": "draft", "audience": audience, "created_by": professionalId})
+        if metric == "reuse_events":
+            self.db.executemany("INSERT INTO metric_snapshot_reuse_event VALUES (?, ?)",
+                                [(snapshotId, eventId) for eventId in facts])
+        return snapshotId
+
+    def assessDisclosure(self, snapshotId, audience):
+        """RR04: is this figure safe, alone and next to every earlier release?"""
+        draft = fetch(self.db, "metric_snapshot", snapshotId)
+        if not self.authority.isAudienceAuthorised(audience, draft["project_id"]):
+            return False
+        if draft["metric_value"] < MINIMUM_COUNT:
+            return False
+        start, end = iso(draft["period_start"]), iso(draft["period_end"])
+        released = rows(
+            self.db,
+            "SELECT * FROM metric_snapshot WHERE project_id=? AND metric_name=? "
+            "AND disclosure_status='released'", (draft["project_id"], draft["metric_name"]))
+        for earlier in released:
+            a, b = iso(earlier["period_start"]), iso(earlier["period_end"])
+            if (start, end) == (a, b):
+                # A changed total for the same period reveals the difference.
+                if earlier["metric_value"] != draft["metric_value"]:
+                    return False
+            elif start < b and a < end:
+                # Overlapping periods can be subtracted from each other.
+                return False
+        return True
+
+    def releaseSnapshot(self, snapshotId):
+        self.db.execute("UPDATE metric_snapshot SET disclosure_status='released', released_at=? "
+                        "WHERE id=?", (now(), snapshotId))
+
+    def withholdSnapshot(self, snapshotId):
+        """RR05: erase the value and its links, so nothing remains to be inferred."""
+        self.db.execute("DELETE FROM metric_snapshot_reuse_event WHERE snapshot_id=?",
+                        (snapshotId,))
+        self.db.execute("UPDATE metric_snapshot SET disclosure_status='withheld', "
+                        "metric_value=NULL, released_at=? WHERE id=?", (now(), snapshotId))
+
+    def getReleasedMetrics(self, professionalId, audience):
+        """Assessed snapshots for one audience. A withheld value is always null."""
+        projectIds = {p["id"] for p in self.authority.authorisedProjects(professionalId)}
+        everything = audience in ("admin", "auditor")
+        return [s for s in rows(
+            self.db,
+            "SELECT id, project_id, metric_name, metric_value, disclosure_status, period_start, "
+            "period_end, audience, released_at FROM metric_snapshot "
+            "WHERE disclosure_status IN ('released', 'withheld') ORDER BY id DESC")
+            if s["project_id"] in projectIds
+            and (everything or s["audience"] in (audience, "internal"))]
+
+    # ---- IReportingService -------------------------------------------------
+    def viewDashboard(self, user, body):
+        """Figure 16: permission, draft, assessment, then release or withhold."""
+        roles(user, "director")
+        projectId = ident(body, "project_id")
+        self.authority.requirePermission(user, projectId, "reporting")
+        metric = required(body, "metric_name", 100)
+        check(metric in METRICS, "Unknown metric")
+        audience = required(body, "audience", 60)
+        check(audience in AUDIENCES, "Invalid audience")
+        start = iso(required(body, "period_start"), "Period start")
+        end = iso(required(body, "period_end"), "Period end")
+        check(end > start, "Period end must follow period start")
+
+        snapshotId = self.calculateSnapshot(projectId, metric, start, end, audience, user["id"])
+        if self.assessDisclosure(snapshotId, audience):
+            self.releaseSnapshot(snapshotId)
+            message = "Dashboard release approved"
+        else:
+            self.withholdSnapshot(snapshotId)
+            message = "Dashboard result withheld by disclosure policy"
+        result = fetch(self.db, "metric_snapshot", snapshotId)
+        return response(message, id=snapshotId, status=result["disclosure_status"],
+                        value=result["metric_value"])
+
+    def openResource(self, user, body):
+        item, edition = self.knowledge.openResource(user, ident(body, "resource_id"))
+        audit(self.db, user, "open-resource", item["id"])
+        return response("Authorised resource opened", resource=item["title"], edition=edition)
+
+    def recordReuse(self, user, body):
+        """RR01 and RR02: reuse needs permission and one agreed classification."""
+        projectId = ident(body, "project_id")
+        self.authority.requirePermission(user, projectId, "reuse")
+        item = self.knowledge.reusableResource(user["id"], ident(body, "resource_id"))
+        classification = required(body, "classification", 50)
+        check(classification in ("direct", "adapted"), "Unsupported reuse classification")
+        eventId = insert(self.db, "reuse_event", {
+            "project_id": projectId, "resource_id": item["id"], "professional_id": user["id"],
+            "classification": classification, "occurred_at": now(),
+            "classification_reason": required(body, "classification_reason", 1000)})
+        return response("Authorised, classified reuse event recorded", id=eventId)
+
+    def search(self, user, term):
+        check(isinstance(term, str) and len(term) <= 150, "Search query is too long")
+        wanted = term.strip().lower()
+        shown = ("id", "title", "description", "visibility")
+        resources = [{k: r[k] for k in shown}
+                     for r in self.knowledge.permittedResources(user["id"])
+                     if wanted in f"{r['title']} {r['description']}".lower()]
+        experts = [e for e in rows(
+            self.db,
+            "SELECT DISTINCT n.id, n.name, q.kind, q.expires_on FROM professional n "
+            "JOIN qualification q ON q.professional_id=n.id WHERE n.identity_status='verified' "
+            "AND q.status IN ('active', 'verified', 'valid') ORDER BY n.name")
+            if wanted in f"{e['name']} {e['kind']}".lower() and active(None, e["expires_on"])]
+        audit(self.db, user, "search", "knowledge and experts")
+        return {"resources": resources, "experts": experts}
+
+    def overview(self, user):
+        """Landing page. Directors see released figures only."""
+        projectIds = {p["id"] for p in self.authority.authorisedProjects(user["id"])}
+        metrics, activities = [], []
+        if user["role"] == "director":
+            snapshots = self.getReleasedMetrics(user["id"], "director")
+            for name, label in METRICS.items():
+                latest = next((s for s in snapshots if s["metric_name"] == name), None)
+                masked = not latest or latest["disclosure_status"] != "released"
+                metrics.append({"label": label, "masked": masked,
+                                "value": "Withheld" if masked else latest["metric_value"]})
+            activities = [{"title": "Dashboard " + s["disclosure_status"],
+                           "detail": METRICS.get(s["metric_name"], s["metric_name"]),
+                           "date": s["released_at"]} for s in snapshots[:5]]
+        else:
+            assignments = self.specialists.assignmentSummaries(projectIds)
+            records = self.inspections.inspectionSummaries(projectIds)
+            counts = (("Accessible projects", projectIds),
+                      ("Knowledge resources", self.knowledge.permittedResources(user["id"])),
+                      ("Specialist assignments", assignments), ("Inspections", records))
+            metrics = [{"label": label, "value": len(items), "masked": False}
+                       for label, items in counts]
+            activities = [{"title": "Specialist assignment: " + a["status"],
+                           "detail": a["required_expertise"], "date": a["starts_at"]}
+                          for a in assignments[:3]]
+            activities += [{"title": "Inspection " + r["status"].replace("_", " "),
+                            "detail": r["reference"], "date": ""} for r in records[:3]]
+        return {"metrics": metrics, "activities": activities, "user": user}
+
+    # ---- projections for the web client ------------------------------------
+    def describe(self, user):
+        projects = self.authority.authorisedProjects(user["id"])
+        projectIds = {p["id"] for p in projects}
+        sees_all = user["role"] in ("admin", "auditor", "manager")
+        events = [e for e in rows(
+            self.db,
+            "SELECT e.id, e.project_id, p.title AS project, k.title AS resource, e.resource_id, "
+            "e.professional_id, e.classification, e.occurred_at, e.classification_reason "
+            "FROM reuse_event e JOIN knowledge_resource k ON k.id=e.resource_id "
+            "JOIN project p ON p.id=e.project_id ORDER BY e.id DESC")
+            if e["project_id"] in projectIds and (sees_all or e["professional_id"] == user["id"])]
+        opt_project = options((p["id"], p["title"]) for p in projects)
+        opt_resource = options((r["id"], r["title"])
+                               for r in self.knowledge.permittedResources(user["id"]))
+        actions = [
+            action("open", "Open shared resource",
+                   "Open a permitted resource; the access is recorded in the audit trail.",
+                   field("resource_id", "Resource", "select", options=opt_resource)),
+            action("reuse", "Record knowledge reuse",
+                   "Visibility, withdrawal and no-reuse restrictions are enforced.",
+                   field("project_id", "Project", "select", options=opt_project),
+                   field("resource_id", "Resource", "select", options=opt_resource),
+                   field("classification", "Classification", "select", options=options(
+                       [("direct", "Direct reuse"), ("adapted", "Adapted reuse")])),
+                   field("classification_reason", "Reason", "textarea"))]
+        if user["role"] in ("director", "admin"):
+            actions.insert(0, action(
+                "release", "Assess and release dashboard",
+                "Calculate a metric and withhold small or inferable counts.",
+                field("project_id", "Project", "select", options=opt_project),
+                field("metric_name", "Metric", "select", options=options(METRICS.items())),
+                field("period_start", "Period start", "date"),
+                field("period_end", "Period end (exclusive)", "date"),
+                field("audience", "Audience", "select",
+                      options=options((a, a.title()) for a in AUDIENCES))))
+        sections = [
+            section("snapshots", "Immutable dashboard releases",
+                    self.getReleasedMetrics(user["id"], user["role"])),
+            section("events", "Authorised reuse events", events)]
+        return {"title": "Reuse & reporting", "sections": sections, "actions": actions}

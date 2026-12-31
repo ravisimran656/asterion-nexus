@@ -1,171 +1,369 @@
-"""Inspection Evidence: idempotent offline submission and non-destructive reconciliation."""
+"""Inspection Evidence component.
+
+Provides IInspectionEvidence and IInspectionService. Requires IAuthorityPolicy,
+IKnowledgeGovernance (guidance in effect) and ISpecialistCoordination
+(confirmed assignments). Rules IE01-IE06: immutable signatures, guidance
+traceability, duplicate detection, authority revalidation, non-destructive
+reconciliation and restricted access.
+"""
 from __future__ import annotations
+
 import re
 import uuid
 from datetime import datetime, timezone
-from .common import *
-from .identity import permitted, require_project, project_ids, project_options
 
-def _record(db,user,rid,scope='read'):
-    r=fetch(db,'inspection_record',rid);require_project(db,user,r['project_id'],scope);return r
+from .common import (APIError, action, check, fetch, field, fingerprint, ident, insert, iso, now,
+                     one, optional, options, required, response, roles, rows, section)
+from .contracts import (IAuthorityPolicy, IInspectionEvidence, IInspectionService,
+                        IKnowledgeGovernance, ISpecialistCoordination)
 
-def _guidance(db,pid,eid,at):
-    ed=fetch(db,'procedure_edition',eid)
-    if ed['status'] not in ('published','approved'):return False
-    for adopted in rows(db,'SELECT * FROM guidance_adoption WHERE project_id=? AND edition_id=?',(pid,eid)):
-        if active(adopted['effective_from'],adopted['effective_until'],at):return True
-    return False
+ELIGIBLE = ("accepted", "review_required", "reconciled", "pending")
 
-def _approved_review(db,revision_id):
-    result=one(db,"SELECT d.decision_type FROM project_decision d JOIN inspection_revision_decision l ON l.decision_id=d.id WHERE l.revision_id=? AND d.decision_type LIKE 'inspection_review_%' ORDER BY d.id DESC LIMIT 1",(revision_id,))
-    return bool(result and result['decision_type']=='inspection_review_approved')
 
-def _evidence_visible(db,user,revision_id):
-    rev=fetch(db,'inspection_revision',revision_id)
-    if user['role'] in ('admin','manager','auditor'):return True
-    if rev['professional_id']==user['id']:return True
-    invalid=one(db,"SELECT id FROM submission WHERE revision_id=? AND authority_outcome='invalid'",(revision_id,))
-    if invalid and not _approved_review(db,revision_id):return False
-    if user['role']=='client':
-        return bool(one(db,'SELECT id FROM signed_copy WHERE revision_id=?',(revision_id,)) and (rev['review_status']=='accepted' or _approved_review(db,revision_id)))
-    return True
+class InspectionEvidence(IInspectionEvidence, IInspectionService):
+    operations = {
+        "create": "createRecord", "sync": "syncInspection", "reconcile": "consolidateFindings",
+        "review": "reviewSubmission", "signed-copy": "viewSignedCopy",
+    }
 
-def profile(db,user):
-    pids=set(project_ids(db,user))
-    records=[r for r in rows(db,'SELECT i.id,i.project_id,p.title AS project,i.assignment_id,i.reference,i.status FROM inspection_record i JOIN project p ON p.id=i.project_id ORDER BY i.id DESC') if r['project_id'] in pids]
-    rids={r['id'] for r in records}
-    revisions=[r for r in rows(db,'SELECT r.id,r.record_id,r.revision,r.edition_id,r.parent_revision_id,p.name AS recorded_by,r.captured_at,r.findings,r.review_status FROM inspection_revision r JOIN professional p ON p.id=r.professional_id ORDER BY r.id DESC') if r['record_id'] in rids and _evidence_visible(db,user,r['id'])]
-    rev_ids={r['id'] for r in revisions}
-    signed=[r for r in rows(db,'SELECT id,revision_id,signer_name,signed_at,evidence_ref,content_digest FROM signed_copy ORDER BY id DESC') if r['revision_id'] in rev_ids]
-    submissions=[r for r in rows(db,'SELECT id,revision_id,submission_key,status,received_at,authority_outcome,receipt_ref FROM submission ORDER BY id DESC') if r['revision_id'] in rev_ids]
-    sections=[section('records','Inspection records',records),section('revisions','Immutable findings and revisions',revisions),section('signed','Signed client copies',signed),section('submissions','Synchronisation receipts',submissions)]
-    opt_rec=options((r['id'],r['reference']+' · '+r['project']) for r in records)
-    opt_rev=options((r['id'],f"Record {r['record_id']} · Revision {r['revision']} ({r['review_status']})") for r in revisions)
-    opt_ed=options((r['id'],f"{r['title']} · edition {r['edition']}") for r in rows(db,"SELECT DISTINCT e.id,e.edition,r.title,a.project_id FROM procedure_edition e JOIN knowledge_resource r ON r.id=e.resource_id JOIN guidance_adoption a ON a.edition_id=e.id WHERE e.status IN ('published','approved')") if r['project_id'] in pids)
-    actions=[]
-    if user['role'] in ('engineer','manager','admin'):
-        assignments=options((a['id'],f"#{a['id']} · {a['required_expertise']}") for a in rows(db,"SELECT id,project_id,required_expertise FROM specialist_assignment WHERE status='confirmed'") if a['project_id'] in pids)
-        actions.extend([
-            action('create','Create inspection record','Create a persistent inspection reference for a project.',field('project_id','Project','select',options=project_options(db,user)),field('assignment_id','Confirmed assignment (optional)','select',False,options=assignments),field('reference','Inspection reference')),
-            action('sync','Synchronise offline inspection','Capture findings, guidance edition and a typed client signature; safe to retry with the same request ID.',field('request_id','Submission ID','hidden',False),field('record_id','Inspection record','select',options=opt_rec),field('edition_id','Guidance edition','select',options=opt_ed),field('parent_revision_id','Based on revision (optional)','select',False,options=opt_rev),field('findings','Inspection findings','textarea'),field('captured_at','Captured at','datetime-local'),field('signer_name','Client signatory (typed attestation, optional)','text',False)),
-        ])
-    if user['role'] in ('manager','admin'):
-        actions.extend([
-            action('reconcile','Consolidate concurrent revisions','Preserve originals and create a new consolidated evidence revision.',field('record_id','Inspection record','select',options=opt_rec),field('revision_a_id','First revision','select',options=opt_rev),field('revision_b_id','Second revision','select',options=opt_rev),field('findings','Consolidated findings','textarea')),
-            action('review','Assess flagged submission','Record managerial review; originals and signed evidence are preserved.',field('revision_id','Revision','select',options=opt_rev),field('review_outcome','Review outcome','select',options=options([('approved','Accept for reconciliation'),('held','Keep held')])),field('findings','Review rationale','textarea')),
-        ])
-    actions.append(action('signed-copy','View signed client copy','Retrieve the original immutable evidence and its content digest.',field('signed_copy_id','Signed copy','select',options=options((r['id'],f"Copy {r['id']} · {r['signer_name']}") for r in signed))))
-    return {'title':'Inspection evidence','sections':sections,'actions':actions}
+    def __init__(self, db, authority: IAuthorityPolicy, knowledge: IKnowledgeGovernance,
+                 specialists: ISpecialistCoordination):
+        self.db = db
+        self.authority = authority
+        self.knowledge = knowledge
+        self.specialists = specialists
 
-def _new_revision(db,record_id,professional,edition_id,parent,findings,captured,status):
-    rev=one(db,'SELECT COALESCE(MAX(CAST(revision AS INTEGER)),0)+1 AS n FROM inspection_revision WHERE record_id=?',(record_id,))['n']
-    digest=fingerprint({'record_id':record_id,'professional_id':professional,'edition_id':edition_id,'parent':parent,'findings':findings,'captured_at':captured,'revision':rev})
-    rid=insert(db,'inspection_revision',{'record_id':record_id,'professional_id':professional,'edition_id':edition_id,'parent_revision_id':parent,'revision':str(rev),'recorded_at':now(),'captured_at':captured,'findings':findings,'content_digest':digest,'review_status':status})
-    db.execute('INSERT OR IGNORE INTO inspection_revision_edition(revision_id,edition_id) VALUES (?,?)',(rid,edition_id))
-    if parent:db.execute('INSERT OR IGNORE INTO inspection_revision_parent(revision_id,parent_revision_id) VALUES (?,?)',(rid,parent))
-    return rid,digest
+    # ---- IInspectionEvidence -----------------------------------------------
+    def reconcile(self, recordId, revisionIds, findings, professionalId):
+        """IE05: write a new revision with every source as parent; change no source."""
+        projectId = fetch(self.db, "inspection_record", recordId)["project_id"]
+        sources = [fetch(self.db, "inspection_revision", r) for r in revisionIds]
+        check(len(set(revisionIds)) >= 2 and all(s["record_id"] == recordId for s in sources),
+              "Select two distinct revisions of the same record", 409)
+        for source in sources:
+            self._require_eligible(projectId, source)
+        editionIds = [s["edition_id"] for s in sources]
+        moment = datetime.now(timezone.utc)
+        current = [e for e in editionIds if self.knowledge.isGuidanceInEffect(projectId, e, moment)]
+        # When every source used old guidance, record the adopted successor as primary.
+        current = current or self.knowledge.currentSuccessors(projectId, editionIds, moment)
+        check(current, "No current guidance edition is available; adopt revised guidance first", 409)
+        revisionId, digest = self._new_revision(
+            recordId, professionalId, current[0], revisionIds[0], findings, now(), "reconciled")
+        for source in sources:
+            self.db.execute("INSERT OR IGNORE INTO inspection_revision_parent VALUES (?, ?)",
+                            (revisionId, source["id"]))
+            self.db.execute("INSERT OR IGNORE INTO inspection_revision_edition VALUES (?, ?)",
+                            (revisionId, source["edition_id"]))
+        self.db.execute("UPDATE inspection_record SET status='reconciled' WHERE id=?", (recordId,))
+        return revisionId, digest
 
-def mutate(db,user,key,d):
-    if key=='create':
-        roles(user,'engineer','manager')
-        pid=ident(d,'project_id');require_project(db,user,pid,'sync')
-        ref=required(d,'reference',100)
-        assignment=ident(d,'assignment_id') if d.get('assignment_id') else None
-        if assignment:
-            a=fetch(db,'specialist_assignment',assignment);check(a['project_id']==pid and a['status']=='confirmed','Assignment must be confirmed for this project',409)
-        check(not one(db,'SELECT id FROM inspection_record WHERE reference=?',(ref,)),'Inspection reference already exists',409)
-        rid=insert(db,'inspection_record',{'project_id':pid,'assignment_id':assignment,'reference':ref,'status':'active'})
-        return response('Inspection record created',id=rid)
-    if key=='sync':
-        roles(user,'engineer','manager')
-        request=required(d,'request_id',100)
-        check(re.fullmatch(r'[A-Za-z0-9_.:-]{8,100}',request) is not None,'Invalid submission ID')
-        rid=ident(d,'record_id');eid=ident(d,'edition_id');parent=ident(d,'parent_revision_id') if d.get('parent_revision_id') else None
-        findings=required(d,'findings',10000);captured=iso(required(d,'captured_at'),'Capture time');signer=optional(d,'signer_name','',150)
-        check(captured<=datetime.now(timezone.utc),'Capture time cannot be in the future')
-        canonical={'record_id':rid,'edition_id':eid,'parent_revision_id':parent,'findings':findings,'captured_at':captured.isoformat(),'signer_name':signer,'professional_id':user['id']}
-        payload=fingerprint(canonical)
-        existing=one(db,'SELECT s.*,r.professional_id,r.record_id FROM submission s JOIN inspection_revision r ON r.id=s.revision_id WHERE s.submission_key=?',(request,))
+    def inspectionSummaries(self, projectIds):
+        return [r for r in rows(
+            self.db,
+            "SELECT i.id, i.project_id, p.title AS project, i.assignment_id, i.reference, i.status "
+            "FROM inspection_record i JOIN project p ON p.id=i.project_id ORDER BY i.id DESC")
+            if r["project_id"] in projectIds]
+
+    def getInspectionFacts(self, projectId, start, end):
+        """Records with at least one revision stored in [start, end)."""
+        return [r["id"] for r in rows(
+            self.db,
+            "SELECT DISTINCT i.id FROM inspection_record i "
+            "JOIN inspection_revision r ON r.record_id=i.id WHERE i.project_id=? "
+            "AND julianday(r.recorded_at)>=julianday(?) AND julianday(r.recorded_at)<julianday(?)",
+            (projectId, start.isoformat(), end.isoformat()))]
+
+    # ---- evidence helpers --------------------------------------------------
+    def _last_review(self, revisionId):
+        found = one(
+            self.db,
+            "SELECT d.decision_type FROM project_decision d "
+            "JOIN inspection_revision_decision l ON l.decision_id=d.id "
+            "WHERE l.revision_id=? AND d.decision_type LIKE 'inspection_review_%' "
+            "ORDER BY d.id DESC LIMIT 1", (revisionId,))
+        return found["decision_type"].removeprefix("inspection_review_") if found else None
+
+    def _authority_was_invalid(self, revisionId):
+        return one(self.db, "SELECT id FROM submission WHERE revision_id=? "
+                            "AND authority_outcome='invalid'", (revisionId,)) is not None
+
+    def _require_eligible(self, projectId, revision):
+        """Figure 15: unresolved inputs need a manager's review before merging."""
+        check(revision["review_status"] in ELIGIBLE,
+              "Both revisions must be eligible for reconciliation", 409)
+        review = self._last_review(revision["id"])
+        edition = revision["edition_id"]
+        in_effect = self.knowledge.isGuidanceInEffect
+        stale = (not in_effect(projectId, edition, iso(revision["captured_at"]))
+                 or not in_effect(projectId, edition, datetime.now(timezone.utc)))
+        if stale or revision["review_status"] == "pending" or self._authority_was_invalid(
+                revision["id"]):
+            check(review == "approved",
+                  "Authority, stale guidance or pending evidence requires an approved "
+                  "managerial review before reconciliation", 409)
+        if review and review != "approved":
+            raise APIError(409, "Managerial review keeps this source held")
+
+    def _is_visible(self, user, revision):
+        """IE06: evidence held for review is hidden from other participants."""
+        if user["role"] in ("admin", "manager", "auditor"):
+            return True
+        if revision["professional_id"] == user["id"]:
+            return True
+        approved = self._last_review(revision["id"]) == "approved"
+        if self._authority_was_invalid(revision["id"]) and not approved:
+            return False
+        if user["role"] == "client":
+            signed = one(self.db, "SELECT id FROM signed_copy WHERE revision_id=?",
+                         (revision["id"],))
+            return bool(signed) and (revision["review_status"] == "accepted" or approved)
+        return True
+
+    def _new_revision(self, recordId, professionalId, editionId, parentId, findings, captured,
+                      status):
+        number = one(
+            self.db,
+            "SELECT COALESCE(MAX(CAST(revision AS INTEGER)), 0)+1 AS n FROM inspection_revision "
+            "WHERE record_id=?", (recordId,))["n"]
+        digest = fingerprint({
+            "record_id": recordId, "professional_id": professionalId, "edition_id": editionId,
+            "parent": parentId, "findings": findings, "captured_at": captured,
+            "revision": number})
+        revisionId = insert(self.db, "inspection_revision", {
+            "record_id": recordId, "professional_id": professionalId, "edition_id": editionId,
+            "parent_revision_id": parentId, "revision": str(number), "recorded_at": now(),
+            "captured_at": captured, "findings": findings, "content_digest": digest,
+            "review_status": status})
+        return revisionId, digest
+
+    # ---- IInspectionService ------------------------------------------------
+    def createRecord(self, user, body):
+        roles(user, "engineer", "manager")
+        projectId = ident(body, "project_id")
+        self.authority.requirePermission(user, projectId, "sync")
+        reference = required(body, "reference", 100)
+        assignmentId = ident(body, "assignment_id") if body.get("assignment_id") else None
+        if assignmentId:
+            confirmed = {a["id"] for a in self.specialists.confirmedAssignments({projectId})}
+            check(assignmentId in confirmed, "Assignment must be confirmed for this project", 409)
+        check(not one(self.db, "SELECT id FROM inspection_record WHERE reference=?", (reference,)),
+              "Inspection reference already exists", 409)
+        recordId = insert(self.db, "inspection_record", {
+            "project_id": projectId, "assignment_id": assignmentId, "reference": reference,
+            "status": "active"})
+        return response("Inspection record created", id=recordId)
+
+    def syncInspection(self, user, body):
+        """Figure 7: check the key, preserve the original, recheck, then compare."""
+        roles(user, "engineer", "manager")
+        key = required(body, "request_id", 100)
+        check(re.fullmatch(r"[A-Za-z0-9_.:-]{8,100}", key) is not None, "Invalid submission ID")
+        recordId = ident(body, "record_id")
+        editionId = ident(body, "edition_id")
+        parentId = ident(body, "parent_revision_id") if body.get("parent_revision_id") else None
+        findings = required(body, "findings", 10000)
+        captured = iso(required(body, "captured_at"), "Capture time")
+        signer = optional(body, "signer_name", "", 150)
+        moment = datetime.now(timezone.utc)
+        check(captured <= moment, "Capture time cannot be in the future")
+
+        # 1. Same key and content: return the receipt. Same key, new content: reject.
+        payload = fingerprint({
+            "record_id": recordId, "edition_id": editionId, "parent_revision_id": parentId,
+            "findings": findings, "captured_at": captured.isoformat(), "signer_name": signer,
+            "professional_id": user["id"]})
+        existing = one(
+            self.db,
+            "SELECT s.*, r.professional_id FROM submission s "
+            "JOIN inspection_revision r ON r.id=s.revision_id WHERE s.submission_key=?", (key,))
         if existing:
-            check(existing['professional_id']==user['id'] and existing['payload_digest']==payload,'Submission ID already exists with a different payload',409)
-            return response('Duplicate retry — original receipt returned',receipt_ref=existing['receipt_ref'],revision_id=existing['revision_id'],status=existing['status'],duplicate=True)
-        record=fetch(db,'inspection_record',rid)
-        # A previously authorised participant may submit queued evidence even if access
-        # expired while disconnected; it enters restricted managerial review, not acceptance.
-        historical_membership=one(db,'SELECT id FROM project_membership WHERE project_id=? AND professional_id=?',(record['project_id'],user['id']))
-        check(historical_membership,'No historical project membership',403)
-        prior=rows(db,"SELECT g.*,m.valid_from,m.valid_until FROM authority_grant g JOIN project_membership m ON m.id=g.project_membership_id WHERE g.professional_id=? AND g.project_id=? AND g.scope IN ('*','sync')",(user['id'],record['project_id']))
-        check(any(active(g['issued_at'],g['expires_at'],captured) and active(g['valid_from'],g['valid_until'],captured) for g in prior),'No historical inspection authority at the claimed capture time',403)
-        ed=fetch(db,'procedure_edition',eid)
-        check(ed['status'] in ('published','approved'),'Inspection requires a published guidance edition',409)
-        documented=one(db,'SELECT id FROM guidance_adoption WHERE project_id=? AND edition_id=?',(record['project_id'],eid))
-        check(documented,'Guidance has never been adopted on this project',409)
-        if parent:
-            p=fetch(db,'inspection_revision',parent);check(p['record_id']==rid,'Parent revision belongs to another inspection',409)
-        authority=permitted(db,user,record['project_id'],'sync')
-        valid_guidance=_guidance(db,record['project_id'],eid,captured)
-        current_guidance=_guidance(db,record['project_id'],eid,datetime.now(timezone.utc))
-        latest=one(db,'SELECT id FROM inspection_revision WHERE record_id=? ORDER BY id DESC LIMIT 1',(rid,))
-        concurrent=latest is not None and parent!=latest['id']
-        status='accepted' if authority and valid_guidance and current_guidance and not concurrent else 'review_required'
-        rev,digest=_new_revision(db,rid,user['id'],eid,parent,findings,captured.isoformat(),status)
+            check(existing["professional_id"] == user["id"]
+                  and existing["payload_digest"] == payload,
+                  "Submission ID already exists with a different payload", 409)
+            return response("Duplicate retry: original receipt returned",
+                            receipt_ref=existing["receipt_ref"],
+                            revision_id=existing["revision_id"], status=existing["status"],
+                            duplicate=True)
+
+        # 2. Authority may have expired while offline. It must have existed at capture.
+        projectId = fetch(self.db, "inspection_record", recordId)["project_id"]
+        authority = self.authority.evaluateAuthority(user["id"], projectId, captured, "sync")
+        check(authority["historical"],
+              "No historical inspection authority at the claimed capture time", 403)
+        check(self.knowledge.getEdition(editionId)["status"] in ("approved", "published"),
+              "Inspection requires a published guidance edition", 409)
+        check(self.knowledge.wasAdopted(projectId, editionId),
+              "Guidance has never been adopted on this project", 409)
+        if parentId:
+            check(fetch(self.db, "inspection_revision", parentId)["record_id"] == recordId,
+                  "Parent revision belongs to another inspection", 409)
+
+        # 3. Decide between acceptance and managerial review.
+        latest = one(self.db, "SELECT id FROM inspection_revision WHERE record_id=? "
+                              "ORDER BY id DESC LIMIT 1", (recordId,))
+        in_effect = self.knowledge.isGuidanceInEffect
+        reasons = []
+        if not authority["current"]:
+            reasons.append("authority expired or invalid")
+        if not in_effect(projectId, editionId, captured) or not in_effect(
+                projectId, editionId, moment):
+            reasons.append("stale guidance")
+        if latest and parentId != latest["id"]:
+            reasons.append("concurrent revision")
+        status = "review_required" if reasons else "accepted"
+
+        # 4. Store the revision, signed copy and receipt in the same transaction.
+        revisionId, digest = self._new_revision(
+            recordId, user["id"], editionId, parentId, findings, captured.isoformat(), status)
         if signer:
-            client_org=one(db,"SELECT o.id FROM project_organisation po JOIN organisation o ON o.id=po.organisation_id WHERE po.project_id=? AND o.roles LIKE '%client%' ORDER BY o.id LIMIT 1",(record['project_id'],))
-            check(client_org,'No client organisation is assigned to this project',409)
-            org=client_org['id']
-            insert(db,'signed_copy',{'revision_id':rev,'organisation_id':org,'signed_at':captured.isoformat(),'signer_name':signer,'evidence_ref':str(uuid.uuid4()),'content_digest':digest})
-        receipt='RCPT-'+uuid.uuid4().hex[:14].upper()
-        insert(db,'submission',{'revision_id':rev,'submission_key':request,'status':status,'received_at':now(),'payload_digest':payload,'authority_outcome':'valid' if authority else 'invalid','receipt_ref':receipt})
-        db.execute('UPDATE inspection_record SET status=? WHERE id=?',(status,rid))
-        reasons=[]
-        if not authority:reasons.append('authority expired or invalid')
-        if not valid_guidance or not current_guidance:reasons.append('stale guidance')
-        if concurrent:reasons.append('concurrent revision')
-        return response('Inspection synchronised' if not reasons else 'Inspection held for review: '+', '.join(reasons),receipt_ref=receipt,revision_id=rev,status=status,duplicate=False,reasons=reasons)
-    if key=='reconcile':
-        roles(user,'manager');rec=_record(db,user,ident(d,'record_id'),'reconcile')
-        a=fetch(db,'inspection_revision',ident(d,'revision_a_id'));b=fetch(db,'inspection_revision',ident(d,'revision_b_id'))
-        check(a['id']!=b['id'] and a['record_id']==rec['id']==b['record_id'],'Select two distinct revisions of the same record',409)
-        check(a['review_status'] in ('accepted','review_required','reconciled','pending') and b['review_status'] in ('accepted','review_required','reconciled','pending'),'Both revisions must be eligible for reconciliation',409)
-        current=datetime.now(timezone.utc)
-        for source in (a,b):
-            invalid=one(db,"SELECT id FROM submission WHERE revision_id=? AND authority_outcome='invalid'",(source['id'],))
-            stale=not _guidance(db,rec['project_id'],source['edition_id'],iso(source['captured_at'])) or not _guidance(db,rec['project_id'],source['edition_id'],current)
-            pending=source['review_status']=='pending'
-            last_review=one(db,"SELECT d.decision_type FROM project_decision d JOIN inspection_revision_decision l ON l.decision_id=d.id WHERE l.revision_id=? AND d.decision_type LIKE 'inspection_review_%' ORDER BY d.id DESC LIMIT 1",(source['id'],))
-            approved=last_review and last_review['decision_type']=='inspection_review_approved'
-            if invalid or stale or pending:
-                check(approved,'Authority, stale guidance or pending evidence requires an approved managerial review before reconciliation',409)
-            if last_review and not approved:
-                raise APIError(409,'Managerial review keeps this source held')
-        current_editions=[r['edition_id'] for r in (a,b) if _guidance(db,rec['project_id'],r['edition_id'],current)]
-        if not current_editions:
-            # If both sources are stale, use the currently adopted successor of their
-            # resource after documented reviews. Both original edition IDs remain linked.
-            resource_ids={fetch(db,'procedure_edition',item['edition_id'])['resource_id'] for item in (a,b)}
-            for item in rows(db,'SELECT a.edition_id,e.resource_id,a.effective_from,a.effective_until FROM guidance_adoption a JOIN procedure_edition e ON e.id=a.edition_id WHERE a.project_id=? ORDER BY a.id DESC',(rec['project_id'],)):
-                if item['resource_id'] in resource_ids and active(item['effective_from'],item['effective_until'],current):current_editions.append(item['edition_id'])
-        check(current_editions,'No current guidance edition is available; assess/adopt revised guidance before reconciliation',409)
-        primary=current_editions[0]
-        rev,digest=_new_revision(db,rec['id'],user['id'],primary,a['id'],required(d,'findings',10000),now(),'reconciled')
-        db.execute('INSERT OR IGNORE INTO inspection_revision_parent(revision_id,parent_revision_id) VALUES (?,?)',(rev,b['id']))
-        for item in (a,b):
-            db.execute('INSERT OR IGNORE INTO inspection_revision_edition(revision_id,edition_id) VALUES (?,?)',(rev,item['edition_id']))
-        db.execute("UPDATE inspection_record SET status='reconciled' WHERE id=?",(rec['id'],))
-        return response('New consolidated evidence revision created; both originals preserved',id=rev,content_digest=digest)
-    if key=='review':
-        roles(user,'manager')
-        r=fetch(db,'inspection_revision',ident(d,'revision_id'));rec=_record(db,user,r['record_id'],'reconcile')
-        check(r['review_status'] in ('review_required','pending','accepted'),'Revision is not eligible for managerial review',409)
-        note=required(d,'findings',2000)
-        outcome=required(d,'review_outcome',30)
-        check(outcome in ('approved','held'),'Invalid review outcome')
-        decision=insert(db,'project_decision',{'project_id':rec['project_id'],'professional_id':user['id'],'edition_id':r['edition_id'],'decision_type':'inspection_review_'+outcome,'justification':note,'recorded_at':now(),'status':'active'})
-        db.execute('INSERT OR IGNORE INTO inspection_revision_decision(revision_id,decision_id) VALUES (?,?)',(r['id'],decision))
-        return response('Managerial review decision appended; original evidence unchanged',id=decision)
-    if key=='signed-copy':
-        signed=fetch(db,'signed_copy',ident(d,'signed_copy_id'))
-        r=fetch(db,'inspection_revision',signed['revision_id']);_record(db,user,r['record_id'])
-        check(_evidence_visible(db,user,r['id']),'Evidence is held for authorised managerial review',403)
-        return response('Original signed evidence retrieved',copy=signed,findings=r['findings'],guidance_edition=r['edition_id'])
-    raise APIError(404,'Unknown inspection action')
+            self._sign(projectId, revisionId, signer, captured, digest)
+        receipt = "RCPT-" + uuid.uuid4().hex[:14].upper()
+        insert(self.db, "submission", {
+            "revision_id": revisionId, "submission_key": key, "status": status,
+            "received_at": now(), "payload_digest": payload,
+            "authority_outcome": "valid" if authority["current"] else "invalid",
+            "receipt_ref": receipt})
+        self.db.execute("UPDATE inspection_record SET status=? WHERE id=?", (status, recordId))
+        message = ("Inspection held for review: " + ", ".join(reasons) if reasons
+                   else "Inspection synchronised")
+        return response(message, receipt_ref=receipt, revision_id=revisionId, status=status,
+                        duplicate=False, reasons=reasons)
+
+    def _sign(self, projectId, revisionId, signer, captured, digest):
+        """IE01: the copy carries the revision's digest; triggers block any change."""
+        client = one(
+            self.db,
+            "SELECT o.id FROM project_organisation po JOIN organisation o "
+            "ON o.id=po.organisation_id WHERE po.project_id=? AND o.roles LIKE '%client%' "
+            "ORDER BY o.id LIMIT 1", (projectId,))
+        check(client, "No client organisation is assigned to this project", 409)
+        insert(self.db, "signed_copy", {
+            "revision_id": revisionId, "organisation_id": client["id"],
+            "signed_at": captured.isoformat(), "signer_name": signer,
+            "evidence_ref": str(uuid.uuid4()), "content_digest": digest})
+
+    def consolidateFindings(self, user, body):
+        """Figure 15: evaluate the manager's authority before calling reconcile()."""
+        roles(user, "manager")
+        record = fetch(self.db, "inspection_record", ident(body, "record_id"))
+        outcome = self.authority.evaluateAuthority(
+            user["id"], record["project_id"], datetime.now(timezone.utc), "reconcile")
+        check(outcome["current"], "Review required; no consolidation was made", 403)
+        revisionId, digest = self.reconcile(
+            record["id"], [ident(body, "revision_a_id"), ident(body, "revision_b_id")],
+            required(body, "findings", 10000), user["id"])
+        return response("New consolidated evidence revision created; both originals preserved",
+                        id=revisionId, content_digest=digest)
+
+    def reviewSubmission(self, user, body):
+        roles(user, "manager")
+        revision = fetch(self.db, "inspection_revision", ident(body, "revision_id"))
+        record = fetch(self.db, "inspection_record", revision["record_id"])
+        self.authority.requirePermission(user, record["project_id"], "reconcile")
+        check(revision["review_status"] in ("review_required", "pending", "accepted"),
+              "Revision is not eligible for managerial review", 409)
+        reason = required(body, "findings", 2000)
+        outcome = required(body, "review_outcome", 30)
+        check(outcome in ("approved", "held"), "Invalid review outcome")
+        decisionId = self.knowledge.recordDecision(
+            record["project_id"], user["id"], "inspection_review_" + outcome, reason,
+            edition_id=revision["edition_id"])
+        self.db.execute("INSERT INTO inspection_revision_decision VALUES (?, ?)",
+                        (revision["id"], decisionId))
+        return response("Managerial review decision appended; original evidence unchanged",
+                        id=decisionId)
+
+    def viewSignedCopy(self, user, body):
+        signed = fetch(self.db, "signed_copy", ident(body, "signed_copy_id"))
+        revision = fetch(self.db, "inspection_revision", signed["revision_id"])
+        record = fetch(self.db, "inspection_record", revision["record_id"])
+        self.authority.requirePermission(user, record["project_id"])
+        check(self._is_visible(user, revision),
+              "Evidence is held for authorised managerial review", 403)
+        return response("Original signed evidence retrieved", copy=signed,
+                        findings=revision["findings"], guidance_edition=revision["edition_id"])
+
+    # ---- projections for the web client ------------------------------------
+    def describe(self, user):
+        projects = self.authority.authorisedProjects(user["id"])
+        projectIds = {p["id"] for p in projects}
+        records = self.inspectionSummaries(projectIds)
+        recordIds = {r["id"] for r in records}
+        revisions = [r for r in rows(
+            self.db,
+            "SELECT r.id, r.record_id, r.revision, r.edition_id, r.parent_revision_id, "
+            "p.name AS recorded_by, r.professional_id, r.captured_at, r.findings, r.review_status "
+            "FROM inspection_revision r JOIN professional p ON p.id=r.professional_id "
+            "ORDER BY r.id DESC") if r["record_id"] in recordIds and self._is_visible(user, r)]
+        revisionIds = {r["id"] for r in revisions}
+        signed = [s for s in rows(
+            self.db, "SELECT id, revision_id, signer_name, signed_at, evidence_ref, "
+                     "content_digest FROM signed_copy ORDER BY id DESC")
+            if s["revision_id"] in revisionIds]
+        submissions = [s for s in rows(
+            self.db, "SELECT id, revision_id, submission_key, status, received_at, "
+                     "authority_outcome, receipt_ref FROM submission ORDER BY id DESC")
+            if s["revision_id"] in revisionIds]
+        sections = [
+            section("records", "Inspection records", records),
+            section("revisions", "Immutable findings and revisions", revisions),
+            section("signed", "Signed client copies", signed),
+            section("submissions", "Synchronisation receipts", submissions)]
+        return {"title": "Inspection evidence", "sections": sections,
+                "actions": self._actions(user, projects, records, revisions, signed)}
+
+    def _actions(self, user, projects, records, revisions, signed):
+        projectIds = {p["id"] for p in projects}
+        references = {r["id"]: r["reference"] for r in records}
+        opt_record = options((r["id"], f"{r['reference']} - {r['project']}") for r in records)
+        opt_revision = options(
+            (r["id"], f"{references[r['record_id']]} - revision {r['revision']} "
+                      f"({r['review_status'].replace('_', ' ')})") for r in revisions)
+        result = []
+        if user["role"] in ("engineer", "manager", "admin"):
+            assignments = options((a["id"], f"#{a['id']} - {a['required_expertise']}")
+                                  for a in self.specialists.confirmedAssignments(projectIds))
+            editions = options(
+                (e["id"], f"{e['title']} - edition {e['edition']} "
+                          f"({'in effect' if e['in_effect'] else 'superseded'})")
+                for e in self.knowledge.adoptedEditions(projectIds))
+            result += [
+                action("sync", "Record and synchronise inspection",
+                       "Capture findings, the guidance edition and a typed client signature. "
+                       "Retrying with the same submission ID is safe.",
+                       field("request_id", "Submission ID", "hidden", False),
+                       field("record_id", "Inspection record", "select", options=opt_record),
+                       field("edition_id", "Guidance edition", "select", options=editions),
+                       field("parent_revision_id", "Based on revision (optional)", "select", False,
+                             options=opt_revision),
+                       field("findings", "Inspection findings", "textarea"),
+                       field("captured_at", "Captured at", "datetime-local"),
+                       field("signer_name", "Client signatory (typed, optional)", "text", False)),
+                action("create", "Create inspection record",
+                       "Create a persistent inspection reference for a project.",
+                       field("project_id", "Project", "select",
+                             options=options((p["id"], p["title"]) for p in projects)),
+                       field("assignment_id", "Confirmed assignment (optional)", "select", False,
+                             options=assignments),
+                       field("reference", "Inspection reference"))]
+        if user["role"] in ("manager", "admin"):
+            result += [
+                action("reconcile", "Consolidate concurrent revisions",
+                       "Preserve both originals and create a new consolidated revision.",
+                       field("record_id", "Inspection record", "select", options=opt_record),
+                       field("revision_a_id", "First revision", "select", options=opt_revision),
+                       field("revision_b_id", "Second revision", "select", options=opt_revision),
+                       field("findings", "Consolidated findings", "textarea")),
+                action("review", "Assess flagged submission",
+                       "Record a managerial review; the evidence itself is not changed.",
+                       field("revision_id", "Revision", "select", options=opt_revision),
+                       field("review_outcome", "Review outcome", "select", options=options(
+                           [("approved", "Accept for reconciliation"), ("held", "Keep held")])),
+                       field("findings", "Review rationale", "textarea"))]
+        result.append(action(
+            "signed-copy", "View signed client copy",
+            "Retrieve the original immutable evidence and its content digest.",
+            field("signed_copy_id", "Signed copy", "select", options=options(
+                (s["id"], f"Copy {s['id']} - {s['signer_name']}") for s in signed))))
+        return result

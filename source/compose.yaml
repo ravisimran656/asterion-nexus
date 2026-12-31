@@ -1,0 +1,10 @@
+services:
+  nexus:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - nexus-data:/data
+    restart: unless-stopped
+volumes:
+  nexus-data:
