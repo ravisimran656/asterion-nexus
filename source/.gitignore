@@ -13,3 +13,5 @@ evidence/runtime*
 node_modules/
 node_modules/
 package-lock.json
+_site/
+.pages/
